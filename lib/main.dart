@@ -1995,9 +1995,15 @@ List<PresetTaskLine> builtinPresetLinesFor(PlannerPresetType preset) {
           colorLabel: 'Fokus',
         ),
         PresetTaskLine(
-          title: 'Cardio + Sauna and Shower',
+          title: 'Cardio',
           startMin: 510,
           endMin: 600,
+          colorLabel: 'Routine',
+        ),
+        PresetTaskLine(
+          title: 'Abendroutine',
+          startMin: 1245,
+          endMin: 1305,
           colorLabel: 'Routine',
         ),
         PresetTaskLine(
@@ -6830,6 +6836,9 @@ class _PlannerHomeState extends State<PlannerHome> with WidgetsBindingObserver {
             if (pk == 'hustle530' || pk == 'p530') _update530Block(b);
           }
           _migrateBibleTimes(pk, blocks);
+          if (pk == 'dayOff' && !blocks.any((b) => b.completed)) {
+            _fixDayOffBlocks(blocks);
+          }
           // Kommende 5:30-Tage, die noch mit dem ersten (falschen) Abend angelegt wurden,
           // neu aus dem Preset bauen – nur wenn dort noch nichts abgehakt ist.
           if (pk == 'p530' &&
@@ -7642,6 +7651,16 @@ class _PlannerHomeState extends State<PlannerHome> with WidgetsBindingObserver {
         }
         await prefs.setBool(migMust, true);
       }
+      const migDayOff = 'planner_mig_dayoff_evening_v1';
+      if (prefs.getBool(migDayOff) != true) {
+        final l = _presetTaskOverrides[PlannerPresetType.dayOff];
+        if (l != null) {
+          _presetTaskOverrides[PlannerPresetType.dayOff] = _fixDayOffLines(l);
+          if (mounted) setState(_refreshPresetVariants);
+          await _savePresetTaskOverrides();
+        }
+        await prefs.setBool(migDayOff, true);
+      }
       const migBible = 'planner_mig_bible_15_45_v1';
       if (prefs.getBool(migBible) != true) {
         var changed = false;
@@ -7898,6 +7917,54 @@ class _PlannerHomeState extends State<PlannerHome> with WidgetsBindingObserver {
   bool _isOldBible45(String t) {
     final x = t.trim().toLowerCase();
     return x == 'bible study 45min' || x == 'bibel study 45min';
+  }
+
+  /// Day Off: Sauna raus (nur „Cardio“), Abendroutine + Go to bed sicherstellen.
+  List<PresetTaskLine> _fixDayOffLines(List<PresetTaskLine> l) {
+    final out = [
+      for (final x in l)
+        x.title.trim() == 'Cardio + Sauna and Shower'
+            ? x.copyWith(title: 'Cardio')
+            : x,
+    ];
+    bool has(String t) =>
+        out.any((x) => x.title.trim().toLowerCase() == t.toLowerCase());
+    if (!has('Abendroutine')) {
+      out.add(PresetTaskLine(
+        title: 'Abendroutine',
+        startMin: 1245,
+        endMin: 1305,
+        colorLabel: 'Routine',
+      ));
+    }
+    if (!has('Go to bed')) {
+      out.add(PresetTaskLine(
+        title: 'Go to bed',
+        startMin: 1305,
+        endMin: 285,
+        colorLabel: 'Routine',
+      ));
+    }
+    out.sort((a, b) => a.startMin.compareTo(b.startMin));
+    return out;
+  }
+
+  void _fixDayOffBlocks(List<TimeBlock> blocks) {
+    for (final b in blocks) {
+      if (b.title.trim() == 'Cardio + Sauna and Shower') b.title = 'Cardio';
+    }
+    bool has(String t) =>
+        blocks.any((x) => x.title.trim().toLowerCase() == t.toLowerCase());
+    bool free(int s, int e) => !blocks.any(
+        (b) => b.isLinearSlot && b.startMin < e && b.endMin > s);
+    if (!has('Abendroutine') && free(1245, 1305)) {
+      blocks.add(_markFromPreset(_newBlock('Abendroutine', 1245, 1305, 'Routine', '',
+          notes: kPresetBlockNotes['abendroutine'] ?? '')));
+    }
+    if (!has('Go to bed')) {
+      blocks.add(_markFromPreset(_newBlock('Go to bed', 1305, 285, 'Routine', '')));
+    }
+    blocks.sort((a, b) => a.startMin.compareTo(b.startMin));
   }
 
   void _migrateBibleTimes(String pk, List<TimeBlock> blocks) {
