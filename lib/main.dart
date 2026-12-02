@@ -404,6 +404,7 @@ enum PlannerPresetType {
   hustle,
   hustle530,
   p530,
+  oldDon,
   monk,
   alltag,
   wochenende,
@@ -1469,6 +1470,106 @@ List<PresetTaskLine> _rawHustle530Lines() => [
 
 /// Vorlagen wie zuvor in `_buildPresetBlocks`; Überschreibungen kommen aus SharedPreferences.
 /// Deans neues 5:30-Preset (aus der Tagespläne-Seite übernommen, 12.11.2026).
+/// „OLD DON“ – Deans früherer Tagesplan (aus seiner alten Planer-App, Mai 2026).
+List<PresetTaskLine> builtinOldDonLines() => [
+  PresetTaskLine(
+    title: 'Morgen Routine',
+    startMin: 330,
+    endMin: 390,
+    colorLabel: 'Mahlzeit',
+  ),
+  PresetTaskLine(
+    title: 'Deep Work',
+    startMin: 390,
+    endMin: 540,
+    colorLabel: 'Fokus',
+  ),
+  PresetTaskLine(
+    title: 'Pre-Workout + Get Ready for Gym',
+    startMin: 540,
+    endMin: 555,
+    colorLabel: 'Mahlzeit',
+  ),
+  PresetTaskLine(
+    title: "Let's Go GYM.",
+    startMin: 555,
+    endMin: 585,
+    colorLabel: 'Routine',
+  ),
+  PresetTaskLine(
+    title: 'Gym | Steps + Calisthenics Skill',
+    startMin: 585,
+    endMin: 735,
+    colorLabel: 'Fokus',
+  ),
+  PresetTaskLine(
+    title: "Let's Go Home.",
+    startMin: 735,
+    endMin: 780,
+    colorLabel: 'Routine',
+  ),
+  PresetTaskLine(
+    title: 'Shower + Post-Workout',
+    startMin: 780,
+    endMin: 825,
+    colorLabel: 'Mahlzeit',
+  ),
+  PresetTaskLine(
+    title: 'Bible Study',
+    startMin: 825,
+    endMin: 870,
+    colorLabel: 'Routine',
+  ),
+  PresetTaskLine(
+    title: 'Kleine Pause + Snacks',
+    startMin: 870,
+    endMin: 890,
+    colorLabel: 'Mahlzeit',
+  ),
+  PresetTaskLine(
+    title: 'Trading | Cash Open',
+    startMin: 890,
+    endMin: 1080,
+    colorLabel: 'Fokus',
+  ),
+  PresetTaskLine(
+    title: 'Main Meal',
+    startMin: 1080,
+    endMin: 1140,
+    colorLabel: 'Mahlzeit',
+  ),
+  PresetTaskLine(
+    title: 'Deep Work 2',
+    startMin: 1140,
+    endMin: 1250,
+    colorLabel: 'Fokus',
+  ),
+  PresetTaskLine(
+    title: 'Creative Time',
+    startMin: 1250,
+    endMin: 1340,
+    colorLabel: 'Routine',
+  ),
+  PresetTaskLine(
+    title: 'Evening Meal',
+    startMin: 1340,
+    endMin: 1360,
+    colorLabel: 'Mahlzeit',
+  ),
+  PresetTaskLine(
+    title: 'Abendroutine',
+    startMin: 1365,
+    endMin: 1395,
+    colorLabel: 'Routine',
+  ),
+  PresetTaskLine(
+    title: 'Go to bed',
+    startMin: 1395,
+    endMin: 330,
+    colorLabel: 'Routine',
+  ),
+];
+
 List<PresetTaskLine> _rawP530Lines() => [
       PresetTaskLine(
         title: 'Morgen Routine',
@@ -1656,6 +1757,8 @@ List<PresetTaskLine> builtinPresetLinesFor(PlannerPresetType preset) {
       return builtinHustle530Lines();
     case PlannerPresetType.p530:
       return builtinP530Lines();
+    case PlannerPresetType.oldDon:
+      return builtinOldDonLines();
     case PlannerPresetType.monk:
       return [
         PresetTaskLine(
@@ -18848,6 +18951,8 @@ String _presetLabel(PlannerPresetType p) {
       return '5:30AM Hustle';
     case PlannerPresetType.p530:
       return '5:30 (Sommer)';
+    case PlannerPresetType.oldDon:
+      return 'OLD DON';
     case PlannerPresetType.monk:
       return 'Monk Mode';
     case PlannerPresetType.alltag:
