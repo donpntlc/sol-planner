@@ -1470,7 +1470,7 @@ List<PresetTaskLine> _rawHustle530Lines() => [
 
 /// Vorlagen wie zuvor in `_buildPresetBlocks`; Überschreibungen kommen aus SharedPreferences.
 /// Deans neues 5:30-Preset (aus der Tagespläne-Seite übernommen, 12.11.2026).
-/// „OLD DON“ – Deans früherer Tagesplan (aus seiner alten Planer-App, Mai 2026).
+/// „OLD DON ( Prime )“ – Deans früherer Tagesplan (aus seiner alten Planer-App, Mai 2026).
 List<PresetTaskLine> builtinOldDonLines() => [
   PresetTaskLine(
     title: 'Morgen Routine',
@@ -18952,7 +18952,7 @@ String _presetLabel(PlannerPresetType p) {
     case PlannerPresetType.p530:
       return '5:30 (Sommer)';
     case PlannerPresetType.oldDon:
-      return 'OLD DON';
+      return 'OLD DON ( Prime )';
     case PlannerPresetType.monk:
       return 'Monk Mode';
     case PlannerPresetType.alltag:
