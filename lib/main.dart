@@ -1580,10 +1580,22 @@ List<PresetTaskLine> builtinOldDonNewLines() => [
         int s0 = l.startMin, e0 = l.endMin;
         var t = l.title;
         String? notes;
+        String? stripe;
         if (t.startsWith('Gym |')) {
           e0 += 15;
         } else if (t.startsWith('Trading |')) {
-          s0 = 900; // 15:00 (Snack-Pause entfällt)
+          t = 'Trading | Journal';
+          s0 = 1065; // 17:45
+          e0 = 1140; // 19:00
+        } else if (t == 'Main Meal') {
+          s0 = 1140; // 19:00
+          e0 = 1200; // 20:00
+        } else if (t == 'Deep Work 2') {
+          t = 'Deep Work 2 (provisorisch)';
+          s0 = 900; // 15:00 – noch nicht fix
+          e0 = 1010;
+          stripe = '#6E6E6E';
+          notes = 'Provisorisch – Zeit noch nicht festgelegt. Muss noch gemacht werden.';
         } else if (t == 'Bible Study') {
           t = 'Bible Study 45min';
           s0 = 840;
@@ -1592,9 +1604,12 @@ List<PresetTaskLine> builtinOldDonNewLines() => [
           s0 += 15;
           e0 += 15;
           if (t.startsWith('Shower')) {
-            notes = '${kPresetBlockNotes['shower post workout'] ?? ''}\n\n'
-                '## Optional: Powernap\n'
-                '• 20 min Powernap mit Entspannungsmusik';
+            t = 'Post-Workout + Shower';
+            notes = '## Reihenfolge\n'
+                '1. Post-Workout-Meal kochen / vorbereiten und essen\n'
+                '2. Duschen\n'
+                '3. Optional: 20 min Powernap mit Entspannungsmusik\n\n'
+                '${kPresetBlockNotes['shower post workout'] ?? ''}';
           }
         }
         return PresetTaskLine(
@@ -1603,6 +1618,7 @@ List<PresetTaskLine> builtinOldDonNewLines() => [
           endMin: e0,
           colorLabel: l.colorLabel,
           notes: notes ?? '',
+          stripeHex: stripe,
         );
       }(),
 ];
