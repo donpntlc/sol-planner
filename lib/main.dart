@@ -405,6 +405,7 @@ enum PlannerPresetType {
   hustle530,
   p530,
   oldDon,
+  oldDonNew,
   monk,
   alltag,
   wochenende,
@@ -1570,6 +1571,30 @@ List<PresetTaskLine> builtinOldDonLines() => [
   ),
 ];
 
+/// „OLD DON ( New )“ – wie OLD DON, aber Gym 2:45 h; danach alles +15 min,
+/// Trading | Cash Open endet wie bisher um 18:00 (15 min kürzer).
+List<PresetTaskLine> builtinOldDonNewLines() => [
+  for (final l in builtinOldDonLines())
+    () {
+      int s0 = l.startMin, e0 = l.endMin;
+      final t = l.title;
+      if (t.startsWith('Gym |')) {
+        e0 += 15;
+      } else if (t.startsWith('Trading |')) {
+        s0 += 15;
+      } else if (l.startMin >= 735 && l.startMin < 890) {
+        s0 += 15;
+        e0 += 15;
+      }
+      return PresetTaskLine(
+        title: t,
+        startMin: s0,
+        endMin: e0,
+        colorLabel: l.colorLabel,
+      );
+    }(),
+];
+
 List<PresetTaskLine> _rawP530Lines() => [
       PresetTaskLine(
         title: 'Morgen Routine',
@@ -1759,6 +1784,8 @@ List<PresetTaskLine> builtinPresetLinesFor(PlannerPresetType preset) {
       return builtinP530Lines();
     case PlannerPresetType.oldDon:
       return builtinOldDonLines();
+    case PlannerPresetType.oldDonNew:
+      return builtinOldDonNewLines();
     case PlannerPresetType.monk:
       return [
         PresetTaskLine(
@@ -18953,6 +18980,8 @@ String _presetLabel(PlannerPresetType p) {
       return '5:30 (Sommer)';
     case PlannerPresetType.oldDon:
       return 'OLD DON ( Prime )';
+    case PlannerPresetType.oldDonNew:
+      return 'OLD DON ( New )';
     case PlannerPresetType.monk:
       return 'Monk Mode';
     case PlannerPresetType.alltag:
