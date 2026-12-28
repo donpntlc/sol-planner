@@ -1572,27 +1572,39 @@ List<PresetTaskLine> builtinOldDonLines() => [
 ];
 
 /// „OLD DON ( New )“ – wie OLD DON, aber Gym 2:45 h; danach alles +15 min,
-/// Trading | Cash Open endet wie bisher um 18:00 (15 min kürzer).
+/// Bible Study 45min 14:00–15:00, ohne Snack-Pause, Trading 15:00–18:00.
 List<PresetTaskLine> builtinOldDonNewLines() => [
   for (final l in builtinOldDonLines())
-    () {
-      int s0 = l.startMin, e0 = l.endMin;
-      final t = l.title;
-      if (t.startsWith('Gym |')) {
-        e0 += 15;
-      } else if (t.startsWith('Trading |')) {
-        s0 += 15;
-      } else if (l.startMin >= 735 && l.startMin < 890) {
-        s0 += 15;
-        e0 += 15;
-      }
-      return PresetTaskLine(
-        title: t,
-        startMin: s0,
-        endMin: e0,
-        colorLabel: l.colorLabel,
-      );
-    }(),
+    if (!l.title.startsWith('Kleine Pause'))
+      () {
+        int s0 = l.startMin, e0 = l.endMin;
+        var t = l.title;
+        String? notes;
+        if (t.startsWith('Gym |')) {
+          e0 += 15;
+        } else if (t.startsWith('Trading |')) {
+          s0 = 900; // 15:00 (Snack-Pause entfällt)
+        } else if (t == 'Bible Study') {
+          t = 'Bible Study 45min';
+          s0 = 840;
+          e0 = 900; // 14:00–15:00 (45 min + Puffer)
+        } else if (l.startMin >= 735 && l.startMin < 825) {
+          s0 += 15;
+          e0 += 15;
+          if (t.startsWith('Shower')) {
+            notes = '${kPresetBlockNotes['shower post workout'] ?? ''}\n\n'
+                '## Optional: Powernap\n'
+                '• 20 min Powernap mit Entspannungsmusik';
+          }
+        }
+        return PresetTaskLine(
+          title: t,
+          startMin: s0,
+          endMin: e0,
+          colorLabel: l.colorLabel,
+          notes: notes ?? '',
+        );
+      }(),
 ];
 
 List<PresetTaskLine> _rawP530Lines() => [
