@@ -969,6 +969,56 @@ class PresetTaskLine {
 }
 
 /// Nutzerdefinierter Preset-Tag (eigenes Raster, Name frei wählbar).
+/// Wochen-Preset: für jeden Wochentag (Mo=0 … So=6) eine Tagesvorlage.
+class WeekPreset {
+  WeekPreset({required this.id, required this.name, required this.days});
+  final String id;
+  String name;
+  final List<List<PresetTaskLine>> days;
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'days': [
+      for (final d in days) [for (final l in d) l.toJson()],
+    ],
+  };
+
+  static WeekPreset? fromJson(Map<String, dynamic> j) {
+    try {
+      final raw = (j['days'] as List?) ?? const [];
+      final days = <List<PresetTaskLine>>[
+        for (var i = 0; i < 7; i++)
+          i < raw.length && raw[i] is List
+              ? [
+                  for (final x in raw[i] as List)
+                    if (x is Map)
+                      PresetTaskLine.fromJson(Map<String, dynamic>.from(x)),
+                ]
+              : <PresetTaskLine>[],
+      ];
+      return WeekPreset(
+        id: j['id'] as String,
+        name: (j['name'] as String?) ?? 'Woche',
+        days: days,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
+class WeekPresetRange {
+  WeekPresetRange({required this.weekId, required this.from, required this.to});
+  final String weekId;
+  final DateTime from;
+  final DateTime to;
+  bool contains(DateTime d) {
+    final x = DateTime(d.year, d.month, d.day);
+    return !x.isBefore(from) && !x.isAfter(to);
+  }
+}
+
 class UserPresetDay {
   UserPresetDay({
     required this.id,
@@ -2509,6 +2559,12 @@ class _PlannerHomeState extends State<PlannerHome> with WidgetsBindingObserver {
   final Map<DateTime, List<TimeBlock>> _days = {};
   final List<TimeBlock> _backlog = [];
   final List<PresetWindow> _presetWindows = [];
+
+  // ─── Wochen-Presets ───
+  static const String _kWeekPresetsPrefKey = 'planner_week_presets_v1';
+  final List<WeekPreset> _weekPresets = [];
+  String? _mainWeekId;
+  final List<WeekPresetRange> _weekRanges = [];
   final Set<String> _selectedBlockIds = {};
   bool _flexMode = false;
   /// Während Flex-Ziehens: zusammenhängender Chunk — Liste zeigt Geister, der Proxy den ganzen Stapel.
@@ -5057,6 +5113,308 @@ class _PlannerHomeState extends State<PlannerHome> with WidgetsBindingObserver {
         content: Text(
           'Gespeichert: ${_presetLabel(picked)} hat jetzt ${lines.length} Blöcke.',
         ),
+      ),
+    );
+  }
+
+  // ─── Wochen-Presets ───────────────────────────────────────────────────────
+
+  String _dm(DateTime d) => '${d.day}.${d.month}.';
+
+  DateTime _mondayOf(DateTime d) {
+    final x = _onlyDay(d);
+    return x.subtract(Duration(days: x.weekday - 1));
+  }
+
+  PresetTaskLine _lineFromBlock(TimeBlock b) => PresetTaskLine(
+    title: b.title,
+    startMin: b.startMin,
+    endMin: b.endMin,
+    colorLabel: b.colorLabel,
+    notes: b.notes,
+    stripeHex: b.customStripeHex,
+    iconCode: b.customIconCodePoint,
+    subtasks: [for (final st in b.subtasks) st.title],
+  );
+
+  Future<String?> _askText(String title, String initial, String action) async {
+    final ctrl = TextEditingController(text: initial);
+    final r = await showDialog<String>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text(title),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          decoration: const InputDecoration(hintText: 'z. B. Zuhause, Urlaub'),
+          onSubmitted: (v) => Navigator.pop(c, v),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c),
+            child: const Text('Abbrechen'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(c, ctrl.text),
+            child: Text(action),
+          ),
+        ],
+      ),
+    );
+    final t = r?.trim();
+    return t == null || t.isEmpty ? null : t;
+  }
+
+  Future<void> _saveWeekAsPreset() async {
+    final mon = _mondayOf(_selectedDate);
+    final name = await _askText(
+      'Woche ${_dm(mon)}–${_dm(mon.add(const Duration(days: 6)))} speichern',
+      '',
+      'Speichern',
+    );
+    if (name == null || !mounted) return;
+    final days = <List<PresetTaskLine>>[
+      for (var i = 0; i < 7; i++)
+        [
+          for (final b in (_getBlocksForDay(mon.add(Duration(days: i)))
+                  .where((b) => !b.allDay)
+                  .toList()
+                ..sort((a, b) => a.startMin.compareTo(b.startMin))))
+            _lineFromBlock(b),
+        ],
+    ];
+    setState(() {
+      _weekPresets.add(
+        WeekPreset(id: _newUserPresetDayIdStatic(), name: name, days: days),
+      );
+    });
+    await _saveWeekPresets();
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(content: Text('Wochen-Preset „$name“ gespeichert.')),
+    );
+  }
+
+  Future<void> _applyWeekAsMain(WeekPreset w) async {
+    _recordUndoSnapshot();
+    setState(() {
+      _mainWeekId = w.id;
+      _rebuildDaysForWeekPresets();
+    });
+    await _saveWeekPresets();
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(content: Text('„${w.name}“ ist jetzt dein Haupt-Wochenplan – läuft jede Woche.')),
+    );
+  }
+
+  Future<void> _applyWeekForRange(WeekPreset w) async {
+    final today = _onlyDay(DateTime.now());
+    final range = await showDateRangePicker(
+      context: context,
+      firstDate: today.subtract(const Duration(days: 1)),
+      lastDate: today.add(const Duration(days: 730)),
+      initialDateRange: DateTimeRange(
+        start: today,
+        end: today.add(const Duration(days: 6)),
+      ),
+      helpText: 'Zeitraum für „${w.name}“',
+      saveText: 'Übernehmen',
+    );
+    if (range == null || !mounted) return;
+    final from = _onlyDay(range.start);
+    final to = _onlyDay(range.end);
+    _recordUndoSnapshot();
+    setState(() {
+      _weekRanges.add(WeekPresetRange(weekId: w.id, from: from, to: to));
+      _rebuildDaysForWeekPresets(from: from, to: to);
+    });
+    await _saveWeekPresets();
+    if (!mounted) return;
+    final back = _weekById(_mainWeekId)?.name ??
+        _displayNameForPresetKey(_resolvedActivePresetKey());
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(
+        content: Text(
+          '„${w.name}“ gilt ${_dm(from)}–${_dm(to)}, danach wieder „$back“.',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openWeekPresetsSheet() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetCtx) => StatefulBuilder(
+        builder: (sheetCtx, setSheet) {
+          final p = sheetCtx.palette;
+          final mon = _mondayOf(_selectedDate);
+          final today = _onlyDay(DateTime.now());
+          final ranges = _weekRanges
+              .where((r) => !r.to.isBefore(today) && _weekById(r.weekId) != null)
+              .toList()
+            ..sort((a, b) => a.from.compareTo(b.from));
+          Future<void> run(Future<void> Function() f) async {
+            Navigator.pop(sheetCtx);
+            await f();
+          }
+
+          return _sheetFrame(sheetCtx, [
+            Text(
+              'Wochen-Presets',
+              style: TextStyle(
+                color: p.text,
+                fontWeight: FontWeight.w800,
+                fontSize: 20,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Plane eine Woche so, wie du sie willst (Tages-Presets + eigene Einträge) und speichere sie. '
+              'Dann als Haupt-Wochenplan (läuft jede Woche) oder nur für einen Zeitraum nutzen, z. B. Urlaub. '
+              'Einzeln eingetragene Termine bleiben immer drin.',
+              style: TextStyle(color: p.muted, fontSize: 13, height: 1.35),
+            ),
+            const SizedBox(height: 14),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: p.accent,
+                foregroundColor: Colors.black,
+                minimumSize: const Size.fromHeight(48),
+              ),
+              onPressed: () => run(_saveWeekAsPreset),
+              icon: const Icon(Icons.save_as_rounded),
+              label: Text(
+                'Woche ${_dm(mon)}–${_dm(mon.add(const Duration(days: 6)))} speichern',
+                style: const TextStyle(fontWeight: FontWeight.w800),
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Für eine andere (auch vergangene) Woche: erst im Kalender dorthin wechseln.',
+              style: TextStyle(color: p.muted, fontSize: 12),
+            ),
+            const SizedBox(height: 16),
+            if (_weekPresets.isEmpty)
+              Text(
+                'Noch keine Wochen-Presets.',
+                style: TextStyle(color: p.muted),
+              ),
+            for (final w in _weekPresets)
+              Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                decoration: BoxDecoration(
+                  color: p.hintBg,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: w.id == _mainWeekId ? p.accent : p.hairline,
+                  ),
+                ),
+                child: ListTile(
+                  title: Text(
+                    w.name,
+                    style: TextStyle(color: p.text, fontWeight: FontWeight.w700),
+                  ),
+                  subtitle: Text(
+                    w.id == _mainWeekId
+                        ? 'Haupt-Wochenplan · läuft jede Woche'
+                        : '${w.days.fold<int>(0, (a, d) => a + d.length)} Blöcke in 7 Tagen',
+                    style: TextStyle(
+                      color: w.id == _mainWeekId ? p.accent : p.muted,
+                      fontSize: 12,
+                    ),
+                  ),
+                  trailing: PopupMenuButton<String>(
+                    icon: Icon(Icons.more_horiz_rounded, color: p.text),
+                    onSelected: (v) async {
+                      switch (v) {
+                        case 'main':
+                          await run(() => _applyWeekAsMain(w));
+                        case 'range':
+                          await run(() => _applyWeekForRange(w));
+                        case 'rename':
+                          final n = await _askText('Umbenennen', w.name, 'Speichern');
+                          if (n != null) {
+                            setState(() => w.name = n);
+                            setSheet(() {});
+                            await _saveWeekPresets();
+                          }
+                        case 'stopmain':
+                          setState(() => _mainWeekId = null);
+                          setSheet(() {});
+                          await _saveWeekPresets();
+                        case 'delete':
+                          setState(() {
+                            _weekPresets.remove(w);
+                            _weekRanges.removeWhere((r) => r.weekId == w.id);
+                            if (_mainWeekId == w.id) _mainWeekId = null;
+                          });
+                          setSheet(() {});
+                          await _saveWeekPresets();
+                      }
+                    },
+                    itemBuilder: (_) => [
+                      if (w.id != _mainWeekId)
+                        const PopupMenuItem(
+                          value: 'main',
+                          child: Text('Als Haupt-Wochenplan (ab heute)'),
+                        ),
+                      const PopupMenuItem(
+                        value: 'range',
+                        child: Text('Für Zeitraum … (z. B. Urlaub)'),
+                      ),
+                      if (w.id == _mainWeekId)
+                        const PopupMenuItem(
+                          value: 'stopmain',
+                          child: Text('Nicht mehr Haupt-Wochenplan'),
+                        ),
+                      const PopupMenuItem(value: 'rename', child: Text('Umbenennen')),
+                      const PopupMenuItem(value: 'delete', child: Text('Löschen')),
+                    ],
+                  ),
+                ),
+              ),
+            if (ranges.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Text(
+                'GEPLANTE ZEITRÄUME',
+                style: TextStyle(
+                  color: p.muted,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.8,
+                ),
+              ),
+              for (final r in ranges)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  title: Text(
+                    _weekById(r.weekId)!.name,
+                    style: TextStyle(color: p.text, fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: Text(
+                    '${_dm(r.from)}–${_dm(r.to)}',
+                    style: TextStyle(color: p.muted),
+                  ),
+                  trailing: IconButton(
+                    tooltip: 'Zeitraum entfernen',
+                    icon: Icon(Icons.close_rounded, color: p.muted),
+                    onPressed: () async {
+                      setState(() {
+                        _weekRanges.remove(r);
+                        _rebuildDaysForWeekPresets(from: r.from, to: r.to);
+                      });
+                      setSheet(() {});
+                      await _saveWeekPresets();
+                    },
+                  ),
+                ),
+            ],
+          ]);
+        },
       ),
     );
   }
@@ -8482,6 +8840,7 @@ class _PlannerHomeState extends State<PlannerHome> with WidgetsBindingObserver {
     await _loadCustomCategorySwatches();
     await _loadPresetTaskOverrides();
     await _loadUserPresetDays();
+    await _loadWeekPresets();
     await _loadBuiltinPresetDisplayOverrides();
     await _loadFreeformNotes();
     await _loadSubtaskQuickPresets();
@@ -8542,7 +8901,106 @@ class _PlannerHomeState extends State<PlannerHome> with WidgetsBindingObserver {
 
   bool _presetKeyIsValid(String key) {
     if (_tryBuiltinPresetKey(key) != null) return true;
+    if (_weekDayLinesForKey(key) != null) return true;
     return _userPresetForKey(key) != null;
+  }
+
+  WeekPreset? _weekById(String? id) {
+    if (id == null) return null;
+    for (final w in _weekPresets) {
+      if (w.id == id) return w;
+    }
+    return null;
+  }
+
+  /// Key 'w:<id>:<wochentag 0-6>'.
+  List<PresetTaskLine>? _weekDayLinesForKey(String key) {
+    if (!key.startsWith('w:')) return null;
+    final i = key.lastIndexOf(':');
+    if (i <= 2) return null;
+    final w = _weekById(key.substring(2, i));
+    final d = int.tryParse(key.substring(i + 1));
+    if (w == null || d == null || d < 0 || d > 6) return null;
+    return w.days[d];
+  }
+
+  String? _weekKeyForDate(DateTime day) {
+    final d = _onlyDay(day);
+    for (final r in _weekRanges.reversed) {
+      if (r.contains(d) && _weekById(r.weekId) != null) {
+        return 'w:${r.weekId}:${d.weekday - 1}';
+      }
+    }
+    if (_weekById(_mainWeekId) != null) {
+      return 'w:$_mainWeekId:${d.weekday - 1}';
+    }
+    return null;
+  }
+
+  Future<void> _loadWeekPresets() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_kWeekPresetsPrefKey);
+      _weekPresets.clear();
+      _weekRanges.clear();
+      _mainWeekId = null;
+      if (raw == null || raw.isEmpty) return;
+      final j = jsonDecode(raw);
+      if (j is! Map) return;
+      for (final x in (j['weeks'] as List? ?? const [])) {
+        if (x is Map) {
+          final w = WeekPreset.fromJson(Map<String, dynamic>.from(x));
+          if (w != null) _weekPresets.add(w);
+        }
+      }
+      _mainWeekId = j['main'] as String?;
+      for (final x in (j['ranges'] as List? ?? const [])) {
+        if (x is! Map) continue;
+        final f = DateTime.tryParse('${x['f']}');
+        final t = DateTime.tryParse('${x['t']}');
+        final id = x['w'] as String?;
+        if (f == null || t == null || id == null) continue;
+        _weekRanges.add(WeekPresetRange(weekId: id, from: _onlyDay(f), to: _onlyDay(t)));
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _saveWeekPresets() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final today = _onlyDay(DateTime.now());
+      _weekRanges.removeWhere((r) => r.to.isBefore(today.subtract(const Duration(days: 60))));
+      await prefs.setString(
+        _kWeekPresetsPrefKey,
+        jsonEncode({
+          'weeks': [for (final w in _weekPresets) w.toJson()],
+          if (_mainWeekId != null) 'main': _mainWeekId,
+          'ranges': [
+            for (final r in _weekRanges)
+              {
+                'w': r.weekId,
+                'f': r.from.toIso8601String().substring(0, 10),
+                't': r.to.toIso8601String().substring(0, 10),
+              },
+          ],
+        }),
+      );
+    } catch (_) {}
+  }
+
+  /// Kommende Tage neu aufbauen (Tage mit Erledigtem bleiben). Einzelne Termine bleiben drin.
+  void _rebuildDaysForWeekPresets({DateTime? from, DateTime? to}) {
+    final today = _onlyDay(DateTime.now());
+    final start = from == null || from.isBefore(today) ? today : _onlyDay(from);
+    for (final day in _days.keys.toList()) {
+      if (day.isBefore(start)) continue;
+      if (to != null && day.isAfter(_onlyDay(to))) continue;
+      if (_days[day]!.any((b) => b.completed)) continue;
+      final k = _presetForDate(day)?.presetKey ?? _resolvedActivePresetKey();
+      _days[day] = _rebuildDayWithPreset(day, k);
+      _dayPlanPresetKind[day] = k;
+    }
+    _schedulePersistDayPlans();
   }
 
   void _sanitizeActivePresetKeyIfStale() {
@@ -8556,6 +9014,10 @@ class _PlannerHomeState extends State<PlannerHome> with WidgetsBindingObserver {
   }
 
   List<PresetTaskLine> _linesForPresetKey(String key) {
+    if (key.startsWith('w:')) {
+      return _weekDayLinesForKey(key) ??
+          builtinPresetLinesFor(PlannerPresetType.alltag);
+    }
     if (_userIdFromPresetKey(key) != null) {
       final u = _userPresetForKey(key);
       if (u != null && u.lines.isNotEmpty) return u.lines;
@@ -8726,6 +9188,13 @@ class _PlannerHomeState extends State<PlannerHome> with WidgetsBindingObserver {
     if (key == _kIndividualDayPresetKey) return 'Individuell';
     final builtin = _tryBuiltinPresetKey(key);
     if (builtin != null) return _displayNameForBuiltinPreset(builtin);
+    if (key.startsWith('w:')) {
+      final i = key.lastIndexOf(':');
+      final w = _weekById(key.substring(2, i));
+      const wd = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
+      final d = int.tryParse(key.substring(i + 1)) ?? 0;
+      return w == null ? 'Woche' : '${w.name} · ${wd[d.clamp(0, 6)]}';
+    }
     final u = _userPresetForKey(key);
     if (u != null) {
       final n = u.name.trim();
@@ -8819,6 +9288,10 @@ class _PlannerHomeState extends State<PlannerHome> with WidgetsBindingObserver {
 
     _dayPlanPresetKind[od] = presetKey;
     if (asHauptplan) {
+      if (_mainWeekId != null) {
+        _mainWeekId = null;
+        unawaited(_saveWeekPresets());
+      }
       _activePresetKey = presetKey;
       _sanitizeActivePresetKeyIfStale();
       _presetWindows.removeWhere((w) => w.isOpenEnd);
@@ -9104,7 +9577,9 @@ class _PlannerHomeState extends State<PlannerHome> with WidgetsBindingObserver {
     final cur = _effectiveDayPlanDropdownKey();
     final String? value = cur == _kIndividualDayPresetKey
         ? null
-        : (_presetKeyIsValid(cur) ? cur : _resolvedActivePresetKey());
+        : (cur.startsWith('w:')
+            ? null
+            : (_presetKeyIsValid(cur) ? cur : _resolvedActivePresetKey()));
 
     final pad = compact
         ? const EdgeInsets.symmetric(horizontal: 7, vertical: 4)
@@ -17325,6 +17800,7 @@ if (expanded && subTotal > 0) ...[
                               (Icons.call_split_rounded, 'Variante erstellen (z. B. Sommer/Winter)', () => _createPresetVariantFlow()),
                               (Icons.date_range_rounded, 'Preset-Zeitraum', () async => _openPresetWindowDialog()),
                               (Icons.save_as_rounded, 'Tag als Preset speichern', () async => _saveDayAsPresetSheet()),
+                              (Icons.view_week_rounded, 'Wochen-Presets', () => _openWeekPresetsSheet()),
                               (Icons.inventory_2_outlined, 'Presets verwalten / Archiv', () => _openPresetArchiveSheet()),
                             ])
                               ListTile(
@@ -17743,6 +18219,10 @@ if (expanded && subTotal > 0) ...[
                     _recordUndoSnapshot(markSelectedDayAsIndividual: false);
                     setState(() {
                       if (openEnd) {
+                        if (_mainWeekId != null) {
+                          _mainWeekId = null;
+                          unawaited(_saveWeekPresets());
+                        }
                         _presetWindows.removeWhere((w) => w.isOpenEnd);
                         _activePresetKey = selectedPresetKey;
                         _sanitizeActivePresetKeyIfStale();
@@ -17815,6 +18295,9 @@ if (expanded && subTotal > 0) ...[
       if (!w.isOpenEnd) return w;
       openEnd ??= w;
     }
+    // Wochen-Preset (Zeitraum vor Haupt-Wochenplan) vor dem Tages-Hauptplan.
+    final wk = _weekKeyForDate(d);
+    if (wk != null) return PresetWindow(from: d, to: d, presetKey: wk);
     return openEnd;
   }
 
